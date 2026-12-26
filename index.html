@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>فتح مشغل YouTube في صفحة جديدة</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: system-ui, -apple-system, 'Segoe UI', Tahoma, sans-serif;
+    }
+
+    body {
+      background-color: #000000;
+      color: #f1f5f9;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 16px;
+    }
+
+    .card {
+      width: 100%;
+      max-width: 540px;
+      background: #0d111a;
+      border: 1px solid #1e293b;
+      border-radius: 16px;
+      padding: 24px 20px;
+      text-align: center;
+    }
+
+    h1 {
+      font-size: 1.2rem;
+      color: #10b981;
+      margin-bottom: 16px;
+    }
+
+    input[type="text"] {
+      width: 100%;
+      padding: 13px 14px;
+      border-radius: 10px;
+      border: 1px solid #334155;
+      background: #05070c;
+      color: #fff;
+      font-size: 0.95rem;
+      outline: none;
+      margin-bottom: 12px;
+      direction: ltr;
+      text-align: left;
+    }
+
+    input[type="text"]:focus {
+      border-color: #10b981;
+    }
+
+    .btn-primary {
+      width: 100%;
+      padding: 14px;
+      border: none;
+      border-radius: 10px;
+      background: #10b981;
+      color: #000;
+      font-weight: bold;
+      font-size: 1rem;
+      cursor: pointer;
+      transition: background 0.2s, transform 0.1s;
+    }
+
+    .btn-primary:hover {
+      background: #059669;
+    }
+
+    .btn-primary:active {
+      transform: scale(0.98);
+    }
+
+    p.note {
+      margin-top: 10px;
+      font-size: 0.82rem;
+      color: #94a3b8;
+    }
+
+    .saved-section {
+      margin-top: 20px;
+      text-align: right;
+      border-top: 1px solid #1e293b;
+      padding-top: 14px;
+    }
+
+    .saved-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      font-size: 0.9rem;
+      color: #cbd5e1;
+    }
+
+    .clear-all {
+      background: transparent;
+      border: 1px solid #334155;
+      color: #f87171;
+      padding: 4px 10px;
+      border-radius: 8px;
+      font-size: 0.78rem;
+      cursor: pointer;
+    }
+
+    .saved-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 240px;
+      overflow-y: auto;
+    }
+
+    .saved-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: #05070c;
+      border: 1px solid #1e293b;
+      border-radius: 10px;
+      padding: 8px 10px;
+    }
+
+    .saved-url {
+      flex: 1;
+      background: transparent;
+      border: none;
+      color: #e2e8f0;
+      text-align: left;
+      direction: ltr;
+      font-size: 0.82rem;
+      cursor: pointer;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      padding: 4px;
+    }
+
+    .saved-url:hover {
+      color: #10b981;
+    }
+
+    .del-btn {
+      background: #1e293b;
+      border: none;
+      color: #f87171;
+      border-radius: 7px;
+      padding: 5px 9px;
+      font-size: 0.78rem;
+      cursor: pointer;
+    }
+
+    .empty-msg {
+      text-align: center;
+      color: #64748b;
+      font-size: 0.83rem;
+      padding: 10px 0;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="card">
+    <h1>مشغل قوائم تشغيل YouTube (عرض فقط)</h1>
+    <input
+      type="text"
+      id="playlistInput"
+      placeholder="ألصق رابط قائمة التشغيل هنا..."
+      value="https://youtube.com/playlist?list=PLBMgmF_DRtDxQv1YDYjru386Vtz4j4RrV&si=J5udWG8LZJ8wjcSQ"
+    >
+    <button class="btn-primary" onclick="openPlayerInNewTab()">تشغيل في صفحة جديدة</button>
+    <p class="note">بدون أزرار، وبدون إمكانية الضغط على الفيديو، مع تكرار تلقائي للقائمة.</p>
+
+    <div class="saved-section">
+      <div class="saved-header">
+        <span>الروابط المحفوظة</span>
+        <button class="clear-all" onclick="clearAllSaved()">مسح الكل</button>
+      </div>
+      <div class="saved-list" id="savedList"></div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "yt_saved_playlists_v1";
+
+    function extractPlaylistId(input) {
+      input = input.trim();
+      if (!input) return null;
+      try {
+        const url = new URL(input);
+        const listParam = url.searchParams.get("list");
+        if (listParam) return listParam;
+      } catch (e) {
+        if (/^[a-zA-Z0-9_-]{10,}$/.test(input)) {
+          return input;
+        }
+      }
+      return null;
+    }
+
+    function getSavedPlaylists() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+      } catch {
+        return [];
+      }
+    }
+
+    function savePlaylistUrl(rawUrl) {
+      const clean = rawUrl.trim();
+      if (!clean) return;
+      let items = getSavedPlaylists();
+      // إزالة التكرار ووضع الأحدث في الأعلى
+      items = items.filter(item => item !== clean);
+      items.unshift(clean);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+      renderSavedList();
+    }
+
+    function deletePlaylistUrl(index) {
+      const items = getSavedPlaylists();
+      items.splice(index, 1);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+      renderSavedList();
+    }
+
+    function clearAllSaved() {
+      localStorage.removeItem(STORAGE_KEY);
+      renderSavedList();
+    }
+
+    function renderSavedList() {
+      const container = document.getElementById("savedList");
+      const items = getSavedPlaylists();
+
+      if (!items.length) {
+        container.innerHTML = '<div class="empty-msg">لا توجد روابط محفوظة بعد</div>';
+        return;
+      }
+
+      container.innerHTML = "";
+      items.forEach((url, idx) => {
+        const row = document.createElement("div");
+        row.className = "saved-item";
+
+        const openBtn = document.createElement("button");
+        openBtn.className = "saved-url";
+        openBtn.title = url;
+        openBtn.textContent = url;
+        openBtn.onclick = () => {
+          document.getElementById("playlistInput").value = url;
+          openPlayerInNewTab(false);
+        };
+
+        const delBtn = document.createElement("button");
+        delBtn.className = "del-btn";
+        delBtn.textContent = "حذف";
+        delBtn.onclick = () => deletePlaylistUrl(idx);
+
+        row.appendChild(openBtn);
+        row.appendChild(delBtn);
+        container.appendChild(row);
+      });
+    }
+
+    function openPlayerInNewTab(shouldSave = true) {
+      const rawInput = document.getElementById("playlistInput").value;
+      const listId = extractPlaylistId(rawInput);
+
+      if (!listId) {
+        alert("الرجاء إدخال رابط قائمة تشغيل يوتيوب صحيح يحتوي على list=");
+        return;
+      }
+
+      if (shouldSave) {
+        savePlaylistUrl(rawInput);
+      }
+
+      const win = window.open("", "_blank");
+      if (!win) {
+        alert("قام المتصفح بحظر النوافذ المنبثقة. اسمح بفتح النوافذ المنبثقة لهذا الموقع.");
+        return;
+      }
+
+      const playerHTML = `
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Player</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
+    }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #000;
+      overflow: hidden;
+    }
+    .stage {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      background: #000;
+    }
+    #player {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      border: 0;
+      pointer-events: none;
+    }
+    .blocker {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      background: transparent;
+      cursor: default;
+    }
+  </style>
+</head>
+<body oncontextmenu="return false;">
+  <div class="stage">
+    <div id="player"></div>
+  </div>
+  <div class="blocker"></div>
+
+  <script src="https://www.youtube.com/iframe_api"><\/script>
+  <script>
+    let player;
+    const listId = "${listId}";
+
+    document.addEventListener('contextmenu', e => e.preventDefault());
+    document.addEventListener('keydown', e => e.preventDefault());
+
+    function onYouTubeIframeAPIReady() {
+      player = new YT.Player('player', {
+        width: '100%',
+        height: '100%',
+        playerVars: {
+          listType: 'playlist',
+          list: listId,
+          autoplay: 1,
+          loop: 1,
+          controls: 0,
+          disablekb: 1,
+          fs: 0,
+          rel: 0,
+          modestbranding: 1,
+          iv_load_policy: 3,
+          playsinline: 1
+        },
+        events: {
+          onReady: (e) => {
+            e.target.setLoop(true);
+            e.target.playVideo();
+          },
+          onStateChange: (e) => {
+            if (e.data === YT.PlayerState.ENDED) {
+              const playlist = player.getPlaylist();
+              const idx = player.getPlaylistIndex();
+              if (playlist && idx >= playlist.length - 1) {
+                player.playVideoAt(0);
+              }
+            }
+            if (e.data === YT.PlayerState.PAUSED) {
+              e.target.playVideo();
+            }
+          },
+          onError: () => {
+            setTimeout(() => {
+              if (player && typeof player.nextVideo === "function") {
+                player.nextVideo();
+              }
+            }, 1200);
+          }
+        }
+      });
+    }
+  <\/script>
+</body>
+</html>`;
+
+      win.document.open();
+      win.document.write(playerHTML);
+      win.document.close();
+    }
+
+    renderSavedList();
+  </script>
+</body>
+</html>
